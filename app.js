@@ -9,7 +9,7 @@ const euro = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { style:
 const date = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const appUrl = location.origin + location.pathname;
-const VERSION = 'v0.33';
+const VERSION = 'v0.34';
 let sort = localStorage.getItem('giftmas-sort') || 'added';
 const ico = (name) => `<img class="ico" src="assets/i-${name}.webp" alt="">`;
 const empty = (img, text) => `<div class="empty"><img src="assets/empty-${img}.webp" alt="">${text}</div>`;
@@ -550,11 +550,19 @@ function receivedForm(id) {
   const g = D.gifts.find((g) => g.id === id), r = D.reservations.find((r) => r.gift_id === id);
   const year = new Date().getFullYear(), occ = g.occasion ?? (new Date().getMonth() >= 10 || new Date().getMonth() === 0 ? 'Noël' : 'Anniversaire');
   const custom = !OCCASIONS.includes(occ);
-  const names = [...new Set([...D.reservations.map((r) => r.reserved_by), ...D.gifts.map((g) => g.added_by), ...D.profiles.map((p) => p.name)])];
+  // « Offert par » : les membres des familles de la personne (sauf elle), plus celui qui avait réservé
+  const fams = D.links.filter((l) => l.profile_id === g.profile_id).map((l) => l.family_id);
+  const members = D.profiles.filter((p) => p.id !== g.profile_id && D.links.some((l) => l.profile_id === p.id && fams.includes(l.family_id))).map((p) => p.name);
+  const names = [...new Set([...members, ...(r ? [r.reserved_by] : [])])].sort((a, b) => a.localeCompare(b, 'fr'));
+  const giver = g.received_from ?? r?.reserved_by ?? '';
+  const other = giver && !names.includes(giver);
   $('#sheet').close();
   const form = sheet(`<h2 tabindex="-1" autofocus>🎁 Reçu : ${esc(g.name)}</h2>
-    <label>Offert par<input name="from" maxlength="60" list="givers" placeholder="Prénom" value="${esc(g.received_from ?? r?.reserved_by ?? '')}">
-      <datalist id="givers">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></label>
+    <label>Offert par<select name="giver">
+      <option value="">— Choisir —</option>
+      ${names.map((n) => `<option ${n === giver ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+      <option value="__autre" ${other ? 'selected' : ''}>Autre…</option></select></label>
+    <label class="custom-giver" ${other ? '' : 'hidden'}>Nom de la personne<input name="from-custom" maxlength="60" placeholder="Prénom" value="${other ? esc(giver) : ''}"></label>
     <div class="row">
       <label class="grow">Occasion<select name="occasion">${[...OCCASIONS, 'Autre…'].map((o) => `<option ${(custom ? o === 'Autre…' : o === occ) ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
       <label>Année<select name="year">${[year + 1, year, year - 1, year - 2, year - 3].map((y) => `<option ${y === (g.occasion_year ?? year) ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
@@ -564,11 +572,17 @@ function receivedForm(id) {
   async (f) => {
     const occasion = f.get('occasion') === 'Autre…' ? f.get('custom').trim() : f.get('occasion');
     if (!occasion) throw new Error('Précise l’occasion');
-    await api.setReceived(id, { from: f.get('from'), occasion, year: Number(f.get('year')) });
+    const from = f.get('giver') === '__autre' ? f.get('from-custom').trim() : f.get('giver');
+    await api.setReceived(id, { from, occasion, year: Number(f.get('year')) });
     await refresh();
     toast(`« ${g.name} » rangé dans les cadeaux reçus`);
   });
   form.occasion.onchange = () => { $('.custom-occ', form).hidden = form.occasion.value !== 'Autre…'; };
+  form.giver.onchange = () => {
+    const custom = form.giver.value === '__autre';
+    $('.custom-giver', form).hidden = !custom;
+    if (custom) form['from-custom'].focus();
+  };
 }
 
 function showHistory(pid, by = 'occasion') {

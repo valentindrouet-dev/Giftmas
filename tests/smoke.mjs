@@ -123,7 +123,10 @@ assert.ok(!(await val.textContent('.badge')).includes('3'), 'pas de notif pour s
 
 // Cadeau reçu : la coche de sa propre liste le range dans l'historique, d'où on peut le remettre
 await val.click('.gift[data-name="Vélo"] [data-act=received]');
-await val.fill('#sheet input[name=from]', 'Thibaut');
+const givers = await val.$$eval('#sheet select[name=giver] option', (o) => o.map((x) => x.textContent));
+assert.ok(givers.includes('Mamie Jo') && givers.includes('Richard') && !givers.includes('Valentin'), `membres des familles proposés, sauf soi (${givers})`);
+await val.selectOption('#sheet select[name=giver]', '__autre');
+await val.fill('#sheet input[name=from-custom]', 'Thibaut');
 await val.selectOption('#sheet select[name=occasion]', 'Noël');
 await val.click('#sheet >> text=Enregistrer');
 await val.waitForSelector('.gift[data-name="Vélo"]', { state: 'detached' });
