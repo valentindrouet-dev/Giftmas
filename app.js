@@ -9,7 +9,7 @@ const euro = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { style:
 const date = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const appUrl = location.origin + location.pathname;
-const VERSION = 'v0.32';
+const VERSION = 'v0.33';
 let sort = localStorage.getItem('giftmas-sort') || 'added';
 const ico = (name) => `<img class="ico" src="assets/i-${name}.webp" alt="">`;
 const empty = (img, text) => `<div class="empty"><img src="assets/empty-${img}.webp" alt="">${text}</div>`;
@@ -94,7 +94,10 @@ function login(code = '', create = false) {
 function render() {
   const [, page, id] = location.hash.split('/');
   const unread = D.notifications.filter((n) => !n.read).length;
+  // un rafraîchissement en temps réel ne doit pas effacer ce qu'on est en train de taper (codes, noms de famille…)
+  const typed = [...$('#view').querySelectorAll('[data-form] input[name]')].filter((i) => i.value).map((i) => [i.closest('[data-form]').dataset.form, i.name, i.value]);
   $('#view').innerHTML = page === 'p' ? person(id) : page === 'boutiques' ? shops() : page === 'aide' ? tutorial() : page === 'notifs' ? notifs() : page === 'familles' ? families() : home();
+  typed.forEach(([form, name, value]) => { const el = $(`[data-form="${form}"] input[name="${name}"]`, $('#view')); if (el) el.value = value; });
   document.querySelectorAll('.top nav a').forEach((a) => a.toggleAttribute('aria-current', a.hash === `#/${page ?? ''}`));
   const badge = $('.badge');
   badge.hidden = !unread;
