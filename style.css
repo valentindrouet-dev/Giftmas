@@ -127,7 +127,11 @@ textarea { width: 100%; padding: 12px; border: 1px solid var(--line); border-rad
 .paste-zone:focus { border-color: var(--gold); }
 /* cadeau reçu : coche en bas à droite sur sa propre liste, historique */
 .recv { display: grid; place-items: center; width: 44px; height: 38px; padding: 0; border: 0; background: none; cursor: pointer; }
-.recv .ico { width: 28px; height: 28px; filter: grayscale(1) opacity(.45); }
+.recv .ico { width: 30px; height: 30px; opacity: .6; }
+.recv:hover .ico { opacity: 1; }
+.mj-ico { width: 20px; height: 20px; vertical-align: -4px; margin-right: 4px; }
+.occ-ico { width: 26px; height: 26px; vertical-align: -5px; margin-right: 6px; }
+.sheet-hero { width: 130px; margin: -6px auto -4px; }
 .recv:active .ico { filter: none; }
 .hist-btn { position: relative; }
 .hist-btn .badge { top: -2px; right: -4px; }

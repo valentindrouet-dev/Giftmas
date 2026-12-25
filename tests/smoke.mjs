@@ -228,8 +228,8 @@ await val.waitForFunction((sel) => !document.querySelector(sel)?.checked, lego);
 const tuto = await loginAs('Tuto');
 await tuto.click('[aria-label=Tutoriel]');
 await tuto.waitForSelector('.tuto-step');
-assert.equal((await tuto.$$('.tuto-step')).length, 8, '8 étapes');
-for (let i = 1; i < 8; i++) {
+assert.equal((await tuto.$$('.tuto-step')).length, 9, '9 étapes');
+for (let i = 1; i < 9; i++) {
   await tuto.click('.tuto-next');
   await tuto.waitForFunction((k) => document.querySelectorAll('.tuto-dots span')[k]?.classList.contains('on'), i); // fin du défilement
 }

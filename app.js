@@ -9,7 +9,7 @@ const euro = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { style:
 const date = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const appUrl = location.origin + location.pathname;
-const VERSION = 'v0.34';
+const VERSION = 'v0.35';
 let sort = localStorage.getItem('giftmas-sort') || 'added';
 const ico = (name) => `<img class="ico" src="assets/i-${name}.webp" alt="">`;
 const empty = (img, text) => `<div class="empty"><img src="assets/empty-${img}.webp" alt="">${text}</div>`;
@@ -147,7 +147,7 @@ function person(id) {
     return `<article class="gift${r ? ' taken' : ''}" data-id="${g.id}" data-name="${esc(g.name)}">
       <button type="button" class="gift-link" data-act="gift-info" data-id="${g.id}" aria-label="Détails de ${esc(g.name)}">${inner}</button>
       <div class="gift-foot">${g.price == null && r ? '<span class="price-hidden" aria-label="Prix masqué"></span>' : `<span class="price">${euro(g.price)}</span>`}
-        ${mine ? `<button type="button" class="recv" data-act="received" data-id="${g.id}" aria-label="Je l’ai reçu">${ico('check')}</button>`
+        ${mine ? `<button type="button" class="recv" data-act="received" data-id="${g.id}" aria-label="Je l’ai reçu">${ico('got')}</button>`
         : `<label class="check"><input type="checkbox" data-reserve="${g.id}" ${r ? 'checked' : ''} ${r && !byMe && !admin ? 'disabled' : ''}
           aria-label="${r ? `Réservé par ${esc(r.reserved_by)}` : `Je réserve ${esc(g.name)}`}"></label>`}</div>
       ${r ? `<span class="by">${byMe ? 'Moi' : esc(r.reserved_by)}</span>` : ''}
@@ -212,6 +212,10 @@ const TUTO = [ // [illustration, titre, [[icône, texte], …]] : 3 ou 4 lignes 
     ['i-more', '<b>Appui long</b> sur un cadeau : le modifier.'],
     ['i-idea', '<b>Idées</b> encore libres, et <b>cadeaux</b> déjà réservés sous chaque membre.'],
     ['i-bell', 'La <b>cloche</b> te prévient quand on réserve pour un profil que tu as créé.']]],
+  ['received-hero', 'Cadeaux reçus et MJ', [
+    ['i-got', 'Reçu un cadeau ? Touche la <b>coche</b> en bas à droite : il part dans l’historique.'],
+    ['i-received', 'Le bouton <b>cadeau</b> de la fiche ouvre l’historique, par occasion ou par personne.'],
+    ['i-mj', 'Le <b>MJ</b>, créateur de la famille, peut tout modifier, cocher et supprimer.']]],
   ['i-home', 'Comme une vraie app', [
     ['i-share', 'Dans Safari : <b>Partager</b>, puis <b>Sur l’écran d’accueil</b>.'],
     ['i-home', 'Giftmas s’ouvre alors <b>comme une app</b>.'],
@@ -274,7 +278,7 @@ function families() {
     ${D.families.map((f) => {
       const members = D.profiles.filter((p) => D.links.some((l) => l.profile_id === p.id && l.family_id === f.id));
       return `<div class="card"><div class="fam"><div><b>${esc(f.name)}</b><small>Code : <span class="code">${esc(f.code)}</span></small>
-          <small>${f.created_by ? `MJ : <b>${same(f.created_by, D.pseudo) ? 'toi' : esc(f.created_by)}</b>` : `<button type="button" class="link" data-act="claim" data-id="${f.id}">Devenir MJ de cette famille</button>`}</small></div>
+          <small>${f.created_by ? `<img class="mj-ico" src="assets/i-mj.webp" alt="">MJ : <b>${same(f.created_by, D.pseudo) ? 'toi' : esc(f.created_by)}</b>` : `<button type="button" class="link" data-act="claim" data-id="${f.id}">Devenir MJ de cette famille</button>`}</small></div>
         <div class="fam-actions"><button type="button" class="btn small" data-act="invite" data-id="${f.id}">${ico('invite')} Inviter</button>
         ${!f.created_by || same(f.created_by, D.pseudo) ? `<button type="button" class="link danger-link" data-act="del-family" data-id="${f.id}">Supprimer</button>` : ''}</div></div>
         <div class="members">${members.map((p) => canManage(p)
@@ -546,6 +550,7 @@ function giftList(id) {
 
 // ───────── Cadeaux reçus : fenêtre « Reçu ! » et historique ─────────
 const OCCASIONS = ['Noël', 'Anniversaire'];
+const occIco = (o) => `<img class="occ-ico" src="assets/occ-${o === 'Noël' ? 'noel' : o === 'Anniversaire' ? 'anniv' : 'autre'}.webp" alt="">`;
 function receivedForm(id) {
   const g = D.gifts.find((g) => g.id === id), r = D.reservations.find((r) => r.gift_id === id);
   const year = new Date().getFullYear(), occ = g.occasion ?? (new Date().getMonth() >= 10 || new Date().getMonth() === 0 ? 'Noël' : 'Anniversaire');
@@ -557,7 +562,8 @@ function receivedForm(id) {
   const giver = g.received_from ?? r?.reserved_by ?? '';
   const other = giver && !names.includes(giver);
   $('#sheet').close();
-  const form = sheet(`<h2 tabindex="-1" autofocus>🎁 Reçu : ${esc(g.name)}</h2>
+  const form = sheet(`<img class="sheet-hero" src="assets/received-hero.webp" alt="">
+    <h2 tabindex="-1" autofocus>Reçu : ${esc(g.name)}</h2>
     <label>Offert par<select name="giver">
       <option value="">— Choisir —</option>
       ${names.map((n) => `<option ${n === giver ? 'selected' : ''}>${esc(n)}</option>`).join('')}
@@ -597,12 +603,12 @@ function showHistory(pid, by = 'occasion') {
     ${got.length ? `<div class="chips" role="group" aria-label="Regrouper">
       <button type="button" class="chip" data-act="history-by" data-id="${pid}" data-by="occasion" aria-pressed="${by === 'occasion'}">Par occasion</button>
       <button type="button" class="chip" data-act="history-by" data-id="${pid}" data-by="from" aria-pressed="${by === 'from'}">Par personne</button></div>
-    ${Object.entries(groups).map(([k, list]) => `<h3 class="hist-title">${esc(k)} <small>${list.length}</small></h3>
+    ${Object.entries(groups).map(([k, list]) => `<h3 class="hist-title">${by === 'occasion' ? occIco(list[0].occasion) : ''}${esc(k)} <small>${list.length}</small></h3>
       <ul class="list hist">${list.map((g) => `<li>${thumb(g)}<div><b>${esc(g.name)}</b>
         <small>${by === 'occasion' ? `offert par ${esc(g.received_from || '?')}` : esc(`${g.occasion ?? ''} ${g.occasion_year ?? ''}`)}</small></div>
         ${manage ? `<span class="hist-actions"><button type="button" class="link" data-act="received" data-id="${g.id}">Modifier</button>
           <button type="button" class="link" data-act="unreceive" data-id="${g.id}">Remettre</button></span>` : ''}</li>`).join('')}</ul>`).join('')}`
-    : empty('gifts', 'Aucun cadeau reçu pour l’instant.<br>Sur sa liste, la coche ✓ range un cadeau ici.')}
+    : empty('received', 'Aucun cadeau reçu pour l’instant.<br>Sur sa liste, la coche ✓ range un cadeau ici.')}
     <button class="btn ghost" value="cancel">Fermer</button>`, () => {});
 }
 
