@@ -2,6 +2,7 @@ import { api, DEMO, same } from './data.js';
 import { VAPID_PUBLIC_KEY } from './config.js';
 import { parsePrice } from './price.js';
 import { parseShared, isGenericTitle, nameFromUrl, parseGiftList } from './link.js';
+import { nextBirthday, ageOn } from './birthday.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -9,7 +10,7 @@ const euro = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { style:
 const date = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const appUrl = location.origin + location.pathname;
-const VERSION = 'v0.35';
+const VERSION = 'v0.36';
 let sort = localStorage.getItem('giftmas-sort') || 'added';
 const ico = (name) => `<img class="ico" src="assets/i-${name}.webp" alt="">`;
 const empty = (img, text) => `<div class="empty"><img src="assets/empty-${img}.webp" alt="">${text}</div>`;
@@ -111,7 +112,12 @@ const avatar = (p) => p.photo
   ? `<img class="avatar" src="${esc(p.photo)}" alt="">`
   : `<span class="avatar" style="--c:hsl(${hue(p.name)} 60% 50%)" aria-hidden="true">${esc(p.name.slice(0, 1).toUpperCase())}</span>`;
 const famNames = (pid) => D.families.filter((f) => D.links.some((l) => l.profile_id === pid && l.family_id === f.id)).map((f) => esc(f.name)).join(' · ');
-const age = (p) => (p.birth_year ? `${new Date().getFullYear() - p.birth_year} ans` : '');
+const age = (p) => (p.birth_date ? `${ageOn(p.birth_date)} ans` : p.birth_year ? `${new Date().getFullYear() - p.birth_year} ans` : '');
+const dayMonth = (d) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+const when = (n) => (n.days === 0 ? 'Aujourd’hui 🎉' : n.days === 1 ? 'Demain' : `dans ${n.days} j`);
+// Anniversaires connus des personnes affichées, du plus proche au plus lointain
+const birthdays = () => D.profiles.filter((p) => p.birth_date && inFilter(p.id)).map((p) => ({ p, n: nextBirthday(p.birth_date) })).sort((a, b) => a.n.days - b.n.days);
+const bdayRow = ({ p, n }) => `<a class="bday${n.days === 0 ? ' today' : ''}" href="#/p/${p.id}">${avatar(p)}<div><b>${esc(p.name)}</b><small>${dayMonth(n.date)} · ${n.age} ans</small></div><em>${when(n)}</em></a>`;
 const giftIco = (name) => `<img class="gift-ico" src="assets/${name}.webp" alt="">`; // i-idea : idées, hero-gift : réservés
 const thumb = (g) => (g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy">` : '<img src="assets/gift-placeholder.webp" alt="">');
 
@@ -128,7 +134,10 @@ function home() {
       : `<span class="counts" aria-label="${gifts.length - taken} disponibles, ${taken} réservés">${gifts.length - taken} ${giftIco('i-idea')} <i>|</i> ${taken} ${giftIco('hero-gift')}</span>`;
     return `<a class="person" href="#/p/${p.id}">${avatar(p)}<b>${esc(p.name)}</b>${counts}</a>`;
   });
-  return `${chips()}<section class="people">${people.join('')}
+  const next = birthdays();
+  const bdays = next.length ? `<section class="bdays" aria-label="Anniversaires à venir"><h2>🎂 Anniversaires</h2>${next.slice(0, 3).map(bdayRow).join('')}
+    ${next.length > 3 ? `<button type="button" class="link" data-act="bdays">Voir les ${next.length}</button>` : ''}</section>` : '';
+  return `${chips()}${bdays}<section class="people">${people.join('')}
     <button type="button" class="person add" data-act="new-profile"><span class="avatar" aria-hidden="true">${ico('plus')}</span><b>Ajouter</b><small>une personne</small></button>
   </section>`;
 }
@@ -478,7 +487,10 @@ function editProfile(id) {
   const form = sheet(`<h2 tabindex="-1" autofocus>${esc(p.name)}</h2>
     <label>Prénom<input name="name" required maxlength="40" value="${esc(p.name)}"></label>
     ${imageField('photo', 'Photo')}
-    <label>Âge<input name="age" inputmode="numeric" pattern="[0-9]{1,3}" placeholder="ex. 8" value="${p.birth_year ? year - p.birth_year : ''}"></label>
+    <div class="row">
+      <label class="grow">Date de naissance<input name="birth" type="date" max="${new Date().toISOString().slice(0, 10)}" value="${p.birth_date ?? ''}"></label>
+      <label>ou âge<input name="age" inputmode="numeric" pattern="[0-9]{1,3}" placeholder="ex. 8" size="4" value="${!p.birth_date && p.birth_year ? year - p.birth_year : ''}"></label>
+    </div>
     <label>Envies : goûts, tailles, idées, ce qu’il faut éviter…<textarea name="note" maxlength="500" rows="4">${esc(p.note)}</textarea></label>
     <fieldset><legend>Familles</legend>
       ${D.families.map((f) => `<label class="tick"><input type="checkbox" name="families" value="${f.id}" ${D.links.some((l) => l.profile_id === id && l.family_id === f.id) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('')}
@@ -487,8 +499,8 @@ function editProfile(id) {
   async (f) => {
     const families = f.getAll('families');
     if (!families.length) throw new Error('Choisis au moins une famille');
-    const a = f.get('age').trim();
-    await api.updateProfile({ id, name: f.get('name').trim(), photo: f.get('photo') || null, note: f.get('note'), birthYear: a ? year - Number(a) : null, families });
+    const a = f.get('age').trim(), birthDate = f.get('birth') || null; // la date prime sur l'âge
+    await api.updateProfile({ id, name: f.get('name').trim(), photo: f.get('photo') || null, note: f.get('note'), birthYear: birthDate ? Number(birthDate.slice(0, 4)) : a ? year - Number(a) : null, birthDate, families });
     await refresh();
   });
   const setPhoto = imagePicker(form, 'photo');
@@ -663,7 +675,7 @@ async function importData(file) {
     if (existing) { prof[p.id] = existing.id; continue; }
     if (!families.length) continue;
     const id = await api.createProfile({ name: p.name, photo: p.photo ?? null, isMe: same(p.owner, D.pseudo), families });
-    if (p.note || p.birth_year) await api.updateProfile({ id, name: p.name, photo: p.photo ?? null, note: p.note ?? '', birthYear: p.birth_year ?? null, families });
+    if (p.note || p.birth_year || p.birth_date) await api.updateProfile({ id, name: p.name, photo: p.photo ?? null, note: p.note ?? '', birthYear: p.birth_year ?? null, birthDate: p.birth_date ?? null, families });
     prof[p.id] = id; n.p++;
   }
   for (const g of data.gifts) {
@@ -680,6 +692,8 @@ const actions = {
   'gift-list': (b) => giftList(b.dataset.id),
   received: (b) => { closePop(); receivedForm(b.dataset.id); },
   history: (b) => showHistory(b.dataset.id),
+  bdays: () => sheet(`<h2 tabindex="-1" autofocus>🎂 Anniversaires</h2><div class="bdays">${birthdays().map(bdayRow).join('')}</div>
+    <button class="btn ghost" value="cancel">Fermer</button>`, () => {}),
   claim: (b) => confirm('Devenir le MJ de cette famille ? Tu pourras modifier, cocher et supprimer tous ses cadeaux et membres.') && run(() => api.claimFamily(b.dataset.id)),
   'new-gift': (b) => newGift(b.dataset.id),
   'gift-info': (b) => giftInfo(b),

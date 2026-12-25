@@ -205,6 +205,7 @@ await val.click('#sheet >> text=Enregistrer');
 await val.click('.members a:has-text("Richou"), .members button:has-text("Richou")');
 await val.click('#sheet >> text=Annuler');
 await val.click('[aria-label=Accueil]');
+await val.waitForSelector('.bdays .bday:has-text("Mamie Jo")'); // anniversaires à venir (date du jeu de démo)
 await val.click('.person:has-text("Richou")');
 await val.waitForSelector('.phead small:has-text("9 ans")');
 await val.selectOption('[data-sort]', 'added');

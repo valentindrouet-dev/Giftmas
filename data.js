@@ -46,7 +46,7 @@ async function supabaseApi() {
     createProfile: async (p) => ok(await sb.rpc('create_profile', { p_name: p.name, p_photo: p.photo, p_is_me: p.isMe, p_families: p.families })),
     addProfileToFamily: async (pid, fid) => ok(await sb.rpc('add_profile_to_family', { p_profile: pid, p_family: fid })),
     deleteProfile: async (id) => ok(await sb.from('profiles').delete().eq('id', id)),
-    updateProfile: async (p) => ok(await sb.rpc('update_profile', { p_profile: p.id, p_name: p.name, p_photo: p.photo, p_note: p.note, p_birth_year: p.birthYear, p_families: p.families })),
+    updateProfile: async (p) => ok(await sb.rpc('update_profile', { p_profile: p.id, p_name: p.name, p_photo: p.photo, p_note: p.note, p_birth_year: p.birthYear, p_birth_date: p.birthDate ?? null, p_families: p.families })),
     addGift: async (g) => ok(await sb.from('gifts').insert({ ...g, added_by: pseudo })),
     deleteGift: async (id) => ok(await sb.from('gifts').delete().eq('id', id)),
     updateGift: async (g) => ok(await sb.rpc('update_gift', { p_gift: g.id, p_name: g.name, p_price: g.price, p_url: g.url, p_image: g.image })),
@@ -71,7 +71,7 @@ function demoApi() {
     return {
       families: [{ id: f1, name: 'Famille Drouet', code: 'NOEL24' }, { id: f2, name: 'Belle-famille', code: 'SAPIN1' }],
       memberships: [{ pseudo: 'Thibaut', family_id: f1 }],
-      profiles: [{ id: r, name: 'Richard', created_by: 'Valentin', owner: null, note: 'Fan de LEGO et de Batman, pas de vêtements svp !', birth_year: 2017 }, { id: m, name: 'Mamie Jo', created_by: 'Valentin', owner: null },
+      profiles: [{ id: r, name: 'Richard', created_by: 'Valentin', owner: null, note: 'Fan de LEGO et de Batman, pas de vêtements svp !', birth_year: 2017 }, { id: m, name: 'Mamie Jo', created_by: 'Valentin', owner: null, birth_date: '1952-01-08', birth_year: 1952 },
         { id: l, name: 'Léa', created_by: 'Léa', owner: 'Léa' }],
       links: [{ profile_id: r, family_id: f1 }, { profile_id: m, family_id: f1 }, { profile_id: m, family_id: f2 }, { profile_id: l, family_id: f2 }],
       gifts: [...items.map(([name, price, e, bg], i) => ({ id: `g${i}`, profile_id: r, name, price, url: `https://www.amazon.fr/s?k=${encodeURIComponent(name)}`, image: emoji(e, bg), added_by: 'Valentin', created_at: `2026-11-0${i % 9 + 1}T10:00:00Z` })),
@@ -129,7 +129,7 @@ function demoApi() {
     deleteProfile: async (id) => mut((s) => { s.profiles = s.profiles.filter((p) => p.id !== id); }),
     updateProfile: async (u) => mut((s) => {
       if (!u.families.length) fail('Le profil doit rester dans au moins une famille');
-      Object.assign(s.profiles.find((p) => p.id === u.id), { name: u.name, photo: u.photo, note: u.note.trim() || null, birth_year: u.birthYear });
+      Object.assign(s.profiles.find((p) => p.id === u.id), { name: u.name, photo: u.photo, note: u.note.trim() || null, birth_year: u.birthYear, birth_date: u.birthDate ?? null });
       const mineF = view(s).families.map((f) => f.id);
       s.links = s.links.filter((l) => l.profile_id !== u.id || !mineF.includes(l.family_id)).concat(u.families.map((fid) => ({ profile_id: u.id, family_id: fid })));
     }),

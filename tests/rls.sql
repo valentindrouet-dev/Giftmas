@@ -267,3 +267,26 @@ do $$ begin
 exception when insufficient_privilege then null; end $$;
 select check_(true, 'pas de cadeau ajouté par un étranger');
 reset role;
+
+-- Anniversaires : notification à chaque membre des familles (sauf la personne elle-même), une seule fois
+update profiles set birth_date = '2017-12-25' where id = '00000000-0000-0000-0000-0000000000a1';
+select check_(birthday_notifs('2026-12-24') = 0, 'pas de notif la veille');
+select check_(birthday_notifs('2026-12-25') > 0, 'notif le jour de l’anniversaire');
+select check_(exists (select 1 from notifications where same(recipient, 'Thibaut') and body = '🎂 C''est l''anniversaire de Richou aujourd''hui (9 ans) !'), 'texte avec l’âge, envoyé à Thibaut');
+select check_(not exists (select 1 from notifications where same(recipient, 'Intrus') and body like '🎂%'), 'rien hors famille');
+select check_(birthday_notifs('2026-12-25') = 0, 'pas de doublon');
+update profiles set birth_date = '2016-02-29' where id = '00000000-0000-0000-0000-0000000000a1';
+delete from notifications where body like '🎂%';
+select check_(birthday_notifs('2027-02-28') > 0, '29 février fêté le 28 en année normale');
+delete from notifications where body like '🎂%';
+select check_(birthday_notifs('2028-02-28') = 0, 'mais pas le 28 en année bissextile');
+select as_user((select id::text from app_users where pseudo = 'Valentin'));
+set role authenticated;
+do $$ begin
+  perform birthday_notifs('2028-02-29');
+  raise exception 'un membre a lancé les notifs';
+exception when insufficient_privilege then null; end $$;
+select check_(true, 'seule la tâche planifiée envoie les notifs d’anniversaire');
+select update_profile('00000000-0000-0000-0000-0000000000a1', 'Richou', null, null, null, array['00000000-0000-0000-0000-0000000000f1'::uuid], '2017-03-14');
+select check_((select birth_year from profiles where id = '00000000-0000-0000-0000-0000000000a1') = 2017, 'date de naissance enregistrée, année déduite');
+reset role;
