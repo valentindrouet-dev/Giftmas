@@ -9,7 +9,7 @@ const euro = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { style:
 const date = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const hue = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const appUrl = location.origin + location.pathname;
-const VERSION = 'v0.31';
+const VERSION = 'v0.32';
 let sort = localStorage.getItem('giftmas-sort') || 'added';
 const ico = (name) => `<img class="ico" src="assets/i-${name}.webp" alt="">`;
 const empty = (img, text) => `<div class="empty"><img src="assets/empty-${img}.webp" alt="">${text}</div>`;
@@ -118,7 +118,7 @@ const chips = () => D.families.length < 2 ? '' : `<div class="chips" role="group
 
 function home() {
   const people = D.profiles.filter((p) => inFilter(p.id)).map((p) => {
-    const gifts = D.gifts.filter((g) => g.profile_id === p.id);
+    const gifts = D.gifts.filter((g) => g.profile_id === p.id && !g.received_at);
     const taken = gifts.filter((g) => D.reservations.some((r) => r.gift_id === g.id)).length;
     const counts = same(p.owner, D.pseudo)
       ? `<span class="counts" aria-label="${gifts.length} idées">${gifts.length} ${giftIco('i-idea')}</span>`
@@ -134,16 +134,18 @@ function person(id) {
   const p = D.profiles.find((p) => p.id === id);
   if (!p) return '<p class="empty">Profil introuvable. <a href="#/">Retour</a></p>';
   const mine = same(p.owner, D.pseudo);
-  const manage = mine || same(p.created_by, D.pseudo);
+  const manage = canManage(p), admin = isAdmin(p);
   const taken = (g) => D.reservations.some((r) => r.gift_id === g.id);
-  const tiles = sortGifts(D.gifts.filter((g) => g.profile_id === id), taken).map((g) => {
+  const received = D.gifts.filter((g) => g.profile_id === id && g.received_at).length;
+  const tiles = sortGifts(D.gifts.filter((g) => g.profile_id === id && !g.received_at), taken).map((g) => {
     const r = D.reservations.find((r) => r.gift_id === g.id);
     const byMe = r && same(r.reserved_by, D.pseudo);
     const inner = thumb(g); // le nom est dans l'infobulle
     return `<article class="gift${r ? ' taken' : ''}" data-id="${g.id}" data-name="${esc(g.name)}">
       <button type="button" class="gift-link" data-act="gift-info" data-id="${g.id}" aria-label="Détails de ${esc(g.name)}">${inner}</button>
       <div class="gift-foot">${g.price == null && r ? '<span class="price-hidden" aria-label="Prix masqué"></span>' : `<span class="price">${euro(g.price)}</span>`}
-        ${mine ? '' : `<label class="check"><input type="checkbox" data-reserve="${g.id}" ${r ? 'checked' : ''} ${r && !byMe ? 'disabled' : ''}
+        ${mine ? `<button type="button" class="recv" data-act="received" data-id="${g.id}" aria-label="Je l’ai reçu">${ico('check')}</button>`
+        : `<label class="check"><input type="checkbox" data-reserve="${g.id}" ${r ? 'checked' : ''} ${r && !byMe && !admin ? 'disabled' : ''}
           aria-label="${r ? `Réservé par ${esc(r.reserved_by)}` : `Je réserve ${esc(g.name)}`}"></label>`}</div>
       ${r ? `<span class="by">${byMe ? 'Moi' : esc(r.reserved_by)}</span>` : ''}
       ${same(g.added_by, D.pseudo) || manage ? `<button type="button" class="del" data-act="del-gift" data-id="${g.id}" aria-label="Supprimer ${esc(g.name)}">${ico('close')}</button>` : ''}
@@ -151,8 +153,9 @@ function person(id) {
   });
   return `<div class="phead">
       <a class="icon-btn" href="#/" aria-label="Retour">${ico('back')}</a>${avatar(p)}
-      <h1>${esc(p.name)}<small>${mine ? 'Ta liste · les réservations te sont cachées 🤫' : [age(p), famNames(p.id)].filter(Boolean).join(' · ')}</small></h1>
+      <h1>${esc(p.name)}<small>${mine ? '<span title="Les réservations te sont cachées">Ta liste 🤫</span>' : [age(p), famNames(p.id)].filter(Boolean).join(' · ')}</small></h1>
       <button type="button" class="icon-btn" data-act="new-gift" data-id="${p.id}" aria-label="Ajouter un cadeau">${ico('plus')}</button>
+      <button type="button" class="icon-btn hist-btn" data-act="history" data-id="${p.id}" aria-label="Cadeaux reçus (${received})">${ico('received')}${received ? `<b class="badge">${received}</b>` : ''}</button>
       <label class="icon-btn sort-btn">${ico('sort')}<select data-sort aria-label="Trier les cadeaux">${SORTS.map(([k, label]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <button type="button" class="icon-btn" data-act="profile-menu" data-id="${p.id}" aria-label="Options du profil">${ico('more')}</button>
     </div>
@@ -259,13 +262,16 @@ function notifs() {
       : empty('notifs', 'Tu seras prévenu ici quand quelqu’un réserve un cadeau sur un profil que tu as créé.')}`;
 }
 
-const canManage = (p) => same(p.owner, D.pseudo) || same(p.created_by, D.pseudo);
+// MJ : créateur d'une famille du profil ; il a tous les droits sur ses membres et leurs cadeaux
+const isAdmin = (p) => D.links.some((l) => l.profile_id === p.id && same(D.families.find((f) => f.id === l.family_id)?.created_by, D.pseudo));
+const canManage = (p) => same(p.owner, D.pseudo) || same(p.created_by, D.pseudo) || isAdmin(p);
 
 function families() {
   return `<h1 class="title">Familles</h1>
     ${D.families.map((f) => {
       const members = D.profiles.filter((p) => D.links.some((l) => l.profile_id === p.id && l.family_id === f.id));
-      return `<div class="card"><div class="fam"><div><b>${esc(f.name)}</b><small>Code : <span class="code">${esc(f.code)}</span></small></div>
+      return `<div class="card"><div class="fam"><div><b>${esc(f.name)}</b><small>Code : <span class="code">${esc(f.code)}</span></small>
+          <small>${f.created_by ? `MJ : <b>${same(f.created_by, D.pseudo) ? 'toi' : esc(f.created_by)}</b>` : `<button type="button" class="link" data-act="claim" data-id="${f.id}">Devenir MJ de cette famille</button>`}</small></div>
         <div class="fam-actions"><button type="button" class="btn small" data-act="invite" data-id="${f.id}">${ico('invite')} Inviter</button>
         ${!f.created_by || same(f.created_by, D.pseudo) ? `<button type="button" class="link danger-link" data-act="del-family" data-id="${f.id}">Supprimer</button>` : ''}</div></div>
         <div class="members">${members.map((p) => canManage(p)
@@ -535,6 +541,54 @@ function giftList(id) {
   });
 }
 
+// ───────── Cadeaux reçus : fenêtre « Reçu ! » et historique ─────────
+const OCCASIONS = ['Noël', 'Anniversaire'];
+function receivedForm(id) {
+  const g = D.gifts.find((g) => g.id === id), r = D.reservations.find((r) => r.gift_id === id);
+  const year = new Date().getFullYear(), occ = g.occasion ?? (new Date().getMonth() >= 10 || new Date().getMonth() === 0 ? 'Noël' : 'Anniversaire');
+  const custom = !OCCASIONS.includes(occ);
+  const names = [...new Set([...D.reservations.map((r) => r.reserved_by), ...D.gifts.map((g) => g.added_by), ...D.profiles.map((p) => p.name)])];
+  $('#sheet').close();
+  const form = sheet(`<h2 tabindex="-1" autofocus>🎁 Reçu : ${esc(g.name)}</h2>
+    <label>Offert par<input name="from" maxlength="60" list="givers" placeholder="Prénom" value="${esc(g.received_from ?? r?.reserved_by ?? '')}">
+      <datalist id="givers">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></label>
+    <div class="row">
+      <label class="grow">Occasion<select name="occasion">${[...OCCASIONS, 'Autre…'].map((o) => `<option ${(custom ? o === 'Autre…' : o === occ) ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+      <label>Année<select name="year">${[year + 1, year, year - 1, year - 2, year - 3].map((y) => `<option ${y === (g.occasion_year ?? year) ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+    </div>
+    <label class="custom-occ" ${custom ? '' : 'hidden'}>Quelle occasion ?<input name="custom" maxlength="40" placeholder="Fête des pères, mariage…" value="${custom ? esc(occ) : ''}"></label>
+    <div class="row">${cancel}<button class="btn">Enregistrer</button></div>`,
+  async (f) => {
+    const occasion = f.get('occasion') === 'Autre…' ? f.get('custom').trim() : f.get('occasion');
+    if (!occasion) throw new Error('Précise l’occasion');
+    await api.setReceived(id, { from: f.get('from'), occasion, year: Number(f.get('year')) });
+    await refresh();
+    toast(`« ${g.name} » rangé dans les cadeaux reçus`);
+  });
+  form.occasion.onchange = () => { $('.custom-occ', form).hidden = form.occasion.value !== 'Autre…'; };
+}
+
+function showHistory(pid, by = 'occasion') {
+  const p = D.profiles.find((p) => p.id === pid);
+  const got = D.gifts.filter((g) => g.profile_id === pid && g.received_at);
+  const key = (g) => (by === 'occasion' ? `${g.occasion ?? 'Sans occasion'} ${g.occasion_year ?? ''}`.trim() : g.received_from || 'Inconnu');
+  const groups = {};
+  for (const g of [...got].sort((a, b) => (b.occasion_year ?? 0) - (a.occasion_year ?? 0) || b.received_at.localeCompare(a.received_at))) (groups[key(g)] ??= []).push(g);
+  const manage = canManage(p);
+  $('#sheet').close();
+  sheet(`<h2 tabindex="-1" autofocus>Cadeaux reçus par ${esc(p.name)}</h2>
+    ${got.length ? `<div class="chips" role="group" aria-label="Regrouper">
+      <button type="button" class="chip" data-act="history-by" data-id="${pid}" data-by="occasion" aria-pressed="${by === 'occasion'}">Par occasion</button>
+      <button type="button" class="chip" data-act="history-by" data-id="${pid}" data-by="from" aria-pressed="${by === 'from'}">Par personne</button></div>
+    ${Object.entries(groups).map(([k, list]) => `<h3 class="hist-title">${esc(k)} <small>${list.length}</small></h3>
+      <ul class="list hist">${list.map((g) => `<li>${thumb(g)}<div><b>${esc(g.name)}</b>
+        <small>${by === 'occasion' ? `offert par ${esc(g.received_from || '?')}` : esc(`${g.occasion ?? ''} ${g.occasion_year ?? ''}`)}</small></div>
+        ${manage ? `<span class="hist-actions"><button type="button" class="link" data-act="received" data-id="${g.id}">Modifier</button>
+          <button type="button" class="link" data-act="unreceive" data-id="${g.id}">Remettre</button></span>` : ''}</li>`).join('')}</ul>`).join('')}`
+    : empty('gifts', 'Aucun cadeau reçu pour l’instant.<br>Sur sa liste, la coche ✓ range un cadeau ici.')}
+    <button class="btn ghost" value="cancel">Fermer</button>`, () => {});
+}
+
 function profileMenu(id) {
   const p = D.profiles.find((p) => p.id === id);
   const others = D.families.filter((f) => !D.links.some((l) => l.profile_id === id && l.family_id === f.id));
@@ -543,7 +597,7 @@ function profileMenu(id) {
     ${others.map((f) => `<button type="button" class="btn ghost" data-act="add-to-family" data-id="${id}" data-fid="${f.id}">Ajouter aussi à ${esc(f.name)}</button>`).join('')}
     ${same(p.created_by, D.pseudo) || same(p.owner, D.pseudo) ? `<button type="button" class="btn ghost" data-act="edit-profile" data-id="${id}">Modifier le profil</button>` : ''}
     <button type="button" class="btn ghost" data-act="share-list" data-id="${id}">${ico('share')} Partager cette liste</button>
-    ${same(p.created_by, D.pseudo) ? `<button type="button" class="btn danger" data-act="del-profile" data-id="${id}">Supprimer ce profil</button>` : ''}
+    ${same(p.created_by, D.pseudo) || isAdmin(p) ? `<button type="button" class="btn danger" data-act="del-profile" data-id="${id}">Supprimer ce profil</button>` : ''}
     <button class="btn ghost" value="cancel">Fermer</button>`, () => {});
 }
 
@@ -601,6 +655,9 @@ const actions = {
   'new-profile': () => newProfile(),
   'edit-profile': (b) => editProfile(b.dataset.id),
   'gift-list': (b) => giftList(b.dataset.id),
+  received: (b) => { closePop(); receivedForm(b.dataset.id); },
+  history: (b) => showHistory(b.dataset.id),
+  claim: (b) => confirm('Devenir le MJ de cette famille ? Tu pourras modifier, cocher et supprimer tous ses cadeaux et membres.') && run(() => api.claimFamily(b.dataset.id)),
   'new-gift': (b) => newGift(b.dataset.id),
   'gift-info': (b) => giftInfo(b),
   'profile-menu': (b) => profileMenu(b.dataset.id),
@@ -618,6 +675,11 @@ const actions = {
     if (i >= TUTO.length) location.hash = '#/';
     else t.scrollTo({ left: i * t.clientWidth, behavior: 'smooth' });
   },
+  'history-by': (b) => showHistory(b.dataset.id, b.dataset.by),
+  unreceive: (b) => {
+    const g = D.gifts.find((g) => g.id === b.dataset.id);
+    if (confirm(`Remettre « ${g.name} » dans les idées ? Sa réservation sera annulée.`)) run(async () => { await api.setReceived(g.id, null); await refresh(); showHistory(g.profile_id); });
+  },
   'del-notif': (b) => run(() => api.deleteNotif(b.dataset.id)),
   'add-to-family': (b) => ($('#sheet').close(), run(() => api.addProfileToFamily(b.dataset.id, b.dataset.fid))),
   'share-list': (b) => share(`🎁 La liste de cadeaux de ${D.profiles.find((p) => p.id === b.dataset.id).name} sur Giftmas`, `${appUrl}#/p/${b.dataset.id}`),
@@ -633,10 +695,10 @@ document.addEventListener('click', (e) => {
 // Appui long (½ s) sur une vignette de cadeau : modification, pour qui a le droit de la supprimer.
 let pressTimer, pressed;
 document.addEventListener('pointerdown', (e) => {
+  pressed = false; // chaque nouveau toucher repart de zéro (le relâchement d'un appui long n'arrive pas toujours)
   const tile = e.target.closest('.gift');
-  if (!tile || e.target.closest('.check, .del')) return;
+  if (!tile || e.target.closest('.check, .del, .recv')) return;
   const start = [e.clientX, e.clientY];
-  pressed = false;
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => { pressed = true; editGift(tile.dataset.id); }, 500);
   const cancelPress = (ev) => {
@@ -655,7 +717,8 @@ function giftInfo(el) {
   const pop = $('#pop');
   pop.innerHTML = `<b>${esc(g.name)}</b>${g.price != null ? `<span class="price">${euro(g.price)}</span>` : r ? '<small>Déjà offert</small>' : ''}
     ${r ? `<small>Réservé par ${same(r.reserved_by, D.pseudo) ? 'moi' : esc(r.reserved_by)}</small>` : ''}
-    ${g.url ? `<a class="btn small" href="${esc(g.url)}" target="_blank" rel="noopener">${ico('link')} Voir sur le site</a>` : '<small>Pas de lien d’achat</small>'}`;
+    ${g.url ? `<a class="btn small" href="${esc(g.url)}" target="_blank" rel="noopener">${ico('link')} Voir sur le site</a>` : '<small>Pas de lien d’achat</small>'}
+    ${canManage(D.profiles.find((p) => p.id === g.profile_id)) ? `<button type="button" class="btn small ghost" data-act="received" data-id="${g.id}">${ico('received')} C’est reçu !</button>` : ''}`;
   pop.hidden = false;
   const t = el.closest('.gift').getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   const left = Math.min(Math.max(t.left + t.width / 2 - w / 2, 8), innerWidth - w - 8);
@@ -695,7 +758,11 @@ document.addEventListener('change', async (e) => {
       await api.reserve(id);
       const g = D.gifts.find((g) => g.id === id), p = D.profiles.find((p) => p.id === g.profile_id);
       toast(`Réservé : ${g.name} ✓`, ['Partager', () => share(`🎁 ${D.pseudo} a réservé « ${g.name} » pour ${p.name} !`)]);
-    } else await api.unreserve(id);
+    } else {
+      const r = D.reservations.find((r) => r.gift_id === id);
+      if (r && !same(r.reserved_by, D.pseudo) && !confirm(`Annuler la réservation de ${r.reserved_by} ?`)) { box.checked = true; box.disabled = false; return; }
+      await api.unreserve(id);
+    }
   } catch (err) { toast(err.message); }
   refresh();
 });

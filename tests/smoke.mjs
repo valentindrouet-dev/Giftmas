@@ -121,6 +121,26 @@ await val.waitForTimeout(500);
 assert.equal(await val.$('.gift.taken[data-name="Vélo"]'), null, 'Valentin ne voit pas qu’on lui offre le vélo');
 assert.ok(!(await val.textContent('.badge')).includes('3'), 'pas de notif pour son propre profil');
 
+// Cadeau reçu : la coche de sa propre liste le range dans l'historique, d'où on peut le remettre
+await val.click('.gift[data-name="Vélo"] [data-act=received]');
+await val.fill('#sheet input[name=from]', 'Thibaut');
+await val.selectOption('#sheet select[name=occasion]', 'Noël');
+await val.click('#sheet >> text=Enregistrer');
+await val.waitForSelector('.gift[data-name="Vélo"]', { state: 'detached' });
+await val.waitForSelector('.hist-btn .badge:has-text("1")');
+await val.click('.hist-btn');
+await val.waitForSelector('#sheet .hist-title:has-text("Noël")');
+await val.waitForSelector('#sheet .hist >> text=offert par Thibaut');
+await val.click('#sheet [data-by=from]');
+await val.waitForSelector('#sheet .hist-title:has-text("Thibaut")');
+await snap(val, '8-historique');
+val.once('dialog', (d) => d.accept());
+await val.click('#sheet [data-act=unreceive]');
+await val.waitForSelector('.gift[data-name="Vélo"]');
+await val.waitForSelector('#sheet[open] >> text=Aucun cadeau reçu'); // l'historique se rouvre, vide
+await val.click('#sheet >> text=Fermer');
+await val.waitForFunction(() => !document.querySelector('#sheet').open);
+
 // Familles : profil à cheval sur deux familles, filtre
 await val.click('[aria-label="Familles et réglages"]');
 await val.fill('[data-form=join] input', 'sapin1');
@@ -187,15 +207,34 @@ await val.waitForSelector('.phead small:has-text("9 ans")');
 await val.selectOption('[data-sort]', 'added');
 await snap(val, '6-tri-age');
 
-// Tutoriel : 8 étapes, navigation par boutons, retour à l'accueil à la fin
-await val.click('[aria-label=Tutoriel]');
-await val.waitForSelector('.tuto-step');
-assert.equal((await val.$$('.tuto-step')).length, 8, '8 étapes');
-for (let i = 0; i < 7; i++) { await val.click('.tuto-next'); await val.waitForTimeout(450); }
-assert.equal((await val.textContent('.tuto-next')).trim(), 'C’est parti !', 'dernière étape atteinte');
-await snap(val, '7-tuto-fin');
-await val.click('.tuto-next');
-await val.waitForSelector('.people');
+// MJ : devenir MJ d'une famille sans créateur, puis décocher la réservation d'un autre
+await val.click('[aria-label="Familles et réglages"]');
+val.once('dialog', (d) => d.accept());
+await val.click('.card:has-text("Famille Drouet") [data-act=claim]');
+await val.waitForSelector('.card:has-text("Famille Drouet") >> text=MJ : toi');
+await val.click('[aria-label=Accueil]');
+await val.click('.person:has-text("Richou")');
+const lego = '.gift[data-name="LEGO Batman"] input[data-reserve]';
+await val.waitForSelector(lego);
+assert.ok(await val.isEnabled(lego), 'le MJ peut décocher la réservation d’un autre');
+val.once('dialog', (d) => d.accept());
+await val.click(lego);
+await val.waitForFunction((sel) => !document.querySelector(sel)?.checked, lego);
+
+// Tutoriel : 8 étapes, navigation par boutons, retour à l'accueil à la fin (page neuve, comme un nouvel arrivant)
+const tuto = await loginAs('Tuto');
+await tuto.click('[aria-label=Tutoriel]');
+await tuto.waitForSelector('.tuto-step');
+assert.equal((await tuto.$$('.tuto-step')).length, 8, '8 étapes');
+for (let i = 1; i < 8; i++) {
+  await tuto.click('.tuto-next');
+  await tuto.waitForFunction((k) => document.querySelectorAll('.tuto-dots span')[k]?.classList.contains('on'), i); // fin du défilement
+}
+assert.equal((await tuto.textContent('.tuto-next')).trim(), 'C’est parti !', 'dernière étape atteinte');
+await snap(tuto, '7-tuto-fin');
+await tuto.click('.tuto-next');
+await tuto.waitForSelector('.people');
+await tuto.close();
 
 // Sauvegarde : export puis import par quelqu'un d'autre, sur un appareil vierge
 await val.click('[aria-label="Familles et réglages"]');

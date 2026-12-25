@@ -209,6 +209,49 @@ reset role;
 select check_((select price from giftmas.gifts where name = 'Toupie lumineuse') = 9, 'modifier sans voir le prix ne l''efface pas');
 set role authenticated;
 
+-- MJ (créateur de la famille) et cadeaux reçus
+select as_user('22222222-2222-2222-2222-222222222222');
+do $$ begin
+  perform update_profile((select id from profiles where name = 'Moi Richard'), 'X', null, null, null, array['00000000-0000-0000-0000-0000000000f1'::uuid]);
+  raise exception 'modif acceptée';
+exception when raise_exception then if sqlerrm <> 'Non autorisé' then raise; end if; end $$;
+select check_(true, 'sans être MJ, on ne modifie pas le profil d''un autre');
+select as_user('11111111-1111-1111-1111-111111111111');
+select claim_family('00000000-0000-0000-0000-0000000000f1');
+select check_((select created_by from families where id = '00000000-0000-0000-0000-0000000000f1') = 'Valentin', 'devenir MJ d''une famille qui n''en a pas');
+select as_user('22222222-2222-2222-2222-222222222222');
+do $$ begin
+  perform claim_family('00000000-0000-0000-0000-0000000000f1');
+  raise exception 'second MJ accepté';
+exception when raise_exception then if sqlerrm <> 'Cette famille a déjà un MJ' then raise; end if; end $$;
+select check_(true, 'une famille n''a qu''un MJ');
+select as_user('11111111-1111-1111-1111-111111111111');
+select update_profile((select id from profiles where name = 'Moi Richard'), 'Moi Richard', null, 'Note du MJ', null, array['00000000-0000-0000-0000-0000000000f1'::uuid]);
+select check_((select note from profiles where name = 'Moi Richard') = 'Note du MJ', 'le MJ modifie n''importe quel profil');
+delete from reservations where gift_id = (select id from gifts where name = 'LEGO Batman');
+select check_((select count(*) from reservations r join gifts g on g.id = r.gift_id where g.name = 'LEGO Batman') = 0, 'le MJ décoche la réservation d''un autre');
+
+select as_user('22222222-2222-2222-2222-222222222222');
+do $$ begin
+  perform set_received((select id from gifts where name = 'Astérix chez les Pictes'), 'X', 'Noël', 2026::smallint);
+  raise exception 'reçu accepté';
+exception when raise_exception then if sqlerrm <> 'Non autorisé' then raise; end if; end $$;
+select check_(true, 'seuls la personne, le gestionnaire ou le MJ marquent un cadeau reçu');
+select as_user('33333333-3333-3333-3333-333333333333');
+select set_received((select id from gifts where name = 'Pull très moche'), 'Thibaut', 'Noël', 2026::smallint);
+select check_((select received_from || occasion || occasion_year from gifts_v where name = 'Pull très moche') = 'ThibautNoël2026', 'la personne marque un cadeau reçu');
+select set_received((select id from gifts where name = 'Pull très moche'), null, null, null);
+reset role;
+select check_((select received_at is null from giftmas.gifts where name = 'Pull très moche')
+  and not exists (select 1 from giftmas.reservations r join giftmas.gifts g on g.id = r.gift_id where g.name = 'Pull très moche'),
+  'remis dans les idées : réservation annulée');
+set role authenticated;
+select as_user('11111111-1111-1111-1111-111111111111');
+delete from gifts where name = 'Pull très moche';
+select check_((select count(*) from gifts where name = 'Pull très moche') = 0, 'le MJ supprime n''importe quel cadeau');
+delete from profiles where name = 'Moi Richard';
+select check_((select count(*) from profiles where name = 'Moi Richard') = 0, 'le MJ supprime n''importe quel membre');
+
 -- L'étranger ne peut rien faire
 select as_user('44444444-4444-4444-4444-444444444444');
 do $$ begin

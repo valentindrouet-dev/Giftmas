@@ -32,6 +32,8 @@ async function supabaseApi() {
     joinFamily: async (code) => ok(await sb.rpc('join_family', { p_code: code })),
     createFamily: async (name) => ok(await sb.rpc('create_family', { p_name: name })),
     deleteFamily: async (id) => ok(await sb.rpc('delete_family', { p_family: id })),
+    claimFamily: async (id) => ok(await sb.rpc('claim_family', { p_family: id })),
+    setReceived: async (id, r) => ok(await sb.rpc('set_received', { p_gift: id, p_from: r?.from ?? null, p_occasion: r?.occasion ?? null, p_year: r?.year ?? null })),
     async load() {
       const q = (t) => sb.from(t).select('*');
       const [families, profiles, links, gifts, reservations, notifications] = (await Promise.all([
@@ -99,6 +101,7 @@ function demoApi() {
     const notifications = s.notifications.filter((n) => same(n.recipient, me())).reverse();
     return { pseudo: me(), families, profiles, links, gifts, reservations, notifications, mine };
   };
+  const isAdmin = (s, pid) => s.links.some((l) => l.profile_id === pid && same(s.families.find((f) => f.id === l.family_id)?.created_by, me()));
   const join = (s, f) => s.memberships.some((m) => m.family_id === f.id && same(m.pseudo, me())) || s.memberships.push({ pseudo: me(), family_id: f.id });
   return {
     async session() { return me() && view(get()).families.length ? me() : null; },
@@ -141,7 +144,16 @@ function demoApi() {
       if (!same(p.created_by, me()) && !same(p.created_by, p.owner))
         s.notifications.push({ id: Date.now(), recipient: p.created_by, profile_id: p.id, body: `${me()} a réservé ${g.name} pour ${p.name}`, read: false, created_at: now() });
     }),
-    unreserve: async (id) => mut((s) => { s.reservations = s.reservations.filter((r) => !(r.gift_id === id && same(r.reserved_by, me()))); }),
+    unreserve: async (id) => mut((s) => {
+      const admin = isAdmin(s, s.gifts.find((g) => g.id === id)?.profile_id);
+      s.reservations = s.reservations.filter((r) => !(r.gift_id === id && (same(r.reserved_by, me()) || admin)));
+    }),
+    claimFamily: async (id) => mut((s) => { const f = s.families.find((f) => f.id === id); if (f.created_by) fail('Cette famille a déjà un MJ'); f.created_by = me(); }),
+    setReceived: async (id, r) => mut((s) => {
+      const g = s.gifts.find((g) => g.id === id);
+      if (!r) { Object.assign(g, { received_at: null, received_from: null, occasion: null, occasion_year: null }); s.reservations = s.reservations.filter((x) => x.gift_id !== id); }
+      else Object.assign(g, { received_at: g.received_at ?? now(), received_from: r.from?.trim() || null, occasion: r.occasion, occasion_year: r.year });
+    }),
     markRead: async () => mut((s) => s.notifications.forEach((n) => same(n.recipient, me()) && (n.read = true))),
     deleteNotif: async (id) => mut((s) => { s.notifications = s.notifications.filter((n) => String(n.id) !== String(id) || !same(n.recipient, me())); }),
     savePush: async () => fail('Notifications push indisponibles en mode démo'),

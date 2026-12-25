@@ -54,7 +54,11 @@ create table gifts (
   url text check (url ~* '^https?://' and length(url) < 2000),
   image text check (image ~ '^(https://|data:image/)' and length(image) < 300000),
   added_by text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  received_at timestamptz,                                          -- reçu : sort de la liste, va dans l'historique
+  received_from text check (length(received_from) <= 60),
+  occasion text check (length(occasion) <= 40),
+  occasion_year smallint check (occasion_year between 1900 and 2100)
 );
 
 create table reservations (
@@ -103,8 +107,13 @@ create function is_my_gift(g uuid) returns boolean language sql stable security 
 $$ select exists (select 1 from gifts gi join profiles p on p.id = gi.profile_id
                   where gi.id = g and same(p.owner, my_pseudo())) $$;
 
-create function can_manage_profile(p uuid) returns boolean language sql stable security definer set search_path = giftmas as
-$$ select exists (select 1 from profiles where id = p and (same(created_by, my_pseudo()) or same(owner, my_pseudo()))) $$;
+-- MJ : le créateur d'une famille a tous les droits sur les membres et cadeaux de cette famille.
+create or replace function is_family_admin(p uuid) returns boolean language sql stable security definer set search_path = giftmas as
+$$ select exists (select 1 from profile_families pf join families f on f.id = pf.family_id
+                  where pf.profile_id = p and is_member(f.id) and same(f.created_by, my_pseudo())) $$;
+
+create or replace function can_manage_profile(p uuid) returns boolean language sql stable security definer set search_path = giftmas as
+$$ select is_family_admin(p) or exists (select 1 from profiles where id = p and (same(created_by, my_pseudo()) or same(owner, my_pseudo()))) $$;
 
 -- ───────────── RPC appelées par l'app ─────────────
 create function create_family(p_name text) returns families language plpgsql security definer set search_path = giftmas as $$
@@ -190,6 +199,30 @@ begin
   end if;
 end $$;
 
+-- Une famille créée avant v0.15 n'a pas de MJ : le premier membre qui le demande le devient.
+create or replace function claim_family(p_family uuid) returns void language plpgsql security definer set search_path = giftmas as $$
+begin
+  if not is_member(p_family) then raise exception 'Non autorisé'; end if;
+  update families set created_by = my_pseudo() where id = p_family and created_by is null;
+  if not found then raise exception 'Cette famille a déjà un MJ'; end if;
+end $$;
+
+-- Cadeau reçu (occasion, année, offert par) ou remis dans les idées (p_occasion null : la réservation est annulée).
+create or replace function set_received(p_gift uuid, p_from text, p_occasion text, p_year smallint) returns void
+language plpgsql security definer set search_path = giftmas as $$
+declare g gifts;
+begin
+  select * into g from gifts where id = p_gift;
+  if g.id is null or not can_see_profile(g.profile_id) or not can_manage_profile(g.profile_id) then raise exception 'Non autorisé'; end if;
+  if p_occasion is null then
+    update gifts set received_at = null, received_from = null, occasion = null, occasion_year = null where id = p_gift;
+    delete from reservations where gift_id = p_gift;
+  else
+    update gifts set received_at = coalesce(received_at, now()), received_from = nullif(trim(p_from), ''),
+      occasion = trim(p_occasion), occasion_year = p_year where id = p_gift;
+  end if;
+end $$;
+
 -- ───────────── Notification au créateur du profil à chaque réservation ─────────────
 create function notify_reservation() returns trigger language plpgsql security definer set search_path = giftmas as $$
 declare g gifts; p profiles;
@@ -235,7 +268,8 @@ create policy fam_read on families for select to authenticated using (is_member(
 create policy mem_read on memberships for select to authenticated using (user_id = auth.uid());
 
 create policy prof_read on profiles for select to authenticated using (can_see_profile(id));
-create policy prof_delete on profiles for delete to authenticated using (can_see_profile(id) and same(created_by, my_pseudo()));
+create policy prof_delete on profiles for delete to authenticated
+  using (can_see_profile(id) and (same(created_by, my_pseudo()) or is_family_admin(id)));
 create policy pf_read on profile_families for select to authenticated using (is_member(family_id));
 
 create policy gift_read on gifts for select to authenticated using (can_see_profile(profile_id));
@@ -250,7 +284,7 @@ create policy resa_insert on reservations for insert to authenticated
   with check (can_see_gift(gift_id) and not is_my_gift(gift_id)
               and same(reserved_by, my_pseudo()) and user_id = auth.uid());
 create policy resa_delete on reservations for delete to authenticated
-  using (can_see_gift(gift_id) and same(reserved_by, my_pseudo()));
+  using (can_see_gift(gift_id) and (same(reserved_by, my_pseudo()) or is_family_admin((select profile_id from gifts where id = gift_id))));
 
 create policy notif_read on notifications for select to authenticated
   using (same(recipient, my_pseudo()) and can_see_profile(profile_id));
@@ -290,7 +324,8 @@ $$ select not is_reserved(g) or reserved_by_me(g) or is_my_gift(g)
 
 -- L'app lit les cadeaux par cette vue ; la table ne livre plus la colonne prix.
 create or replace view gifts_v as
-  select id, profile_id, name, url, image, added_by, created_at, case when can_see_price(id) then price end as price
+  select id, profile_id, name, url, image, added_by, created_at, case when can_see_price(id) then price end as price,
+         received_at, received_from, occasion, occasion_year
   from gifts where can_see_profile(profile_id);
 
 -- Modifier un cadeau sans voir son prix (masqué) ne doit pas l'effacer.
@@ -308,7 +343,7 @@ begin
   where id = p_gift;
 end $$;
 revoke select on gifts from authenticated;
-grant select (id, profile_id, name, url, image, added_by, created_at) on gifts to authenticated;
+grant select (id, profile_id, name, url, image, added_by, created_at, received_at, received_from, occasion, occasion_year) on gifts to authenticated;
 grant select on gifts_v to authenticated;
 revoke execute on function is_reserved(uuid), reserved_by_me(uuid), can_see_price(uuid) from public;
 grant execute on function is_reserved(uuid), reserved_by_me(uuid), can_see_price(uuid) to authenticated;
