@@ -21,3 +21,17 @@ assert.equal(ageOn('2017-12-27', day('2026-12-25')), 8, 'pas encore 9 ans');
 assert.equal(ageOn('2017-12-25', day('2026-12-25')), 9, '9 ans le jour même');
 assert.equal(nextBirthday(null), null);
 console.log('anniversaires OK');
+
+import { parseBirth, maskBirth } from '../birthday.js';
+assert.equal(parseBirth('25/12/2017', day('2026-12-28')), '2017-12-25');
+assert.equal(parseBirth('25122017', day('2026-12-28')), '2017-12-25', 'sans barres');
+assert.equal(parseBirth('  '), null, 'vide = pas de date');
+assert.throws(() => parseBirth('31/02/2017'), /invalide/, '31 février refusé');
+assert.throws(() => parseBirth('01/01/2030', day('2026-12-28')), /invalide/, 'date future refusée');
+assert.throws(() => parseBirth('1/1/17'), /JJ\/MM\/AAAA/, 'format incomplet');
+assert.equal(parseBirth('29/02/2016'), '2016-02-29', '29 février bissextile accepté');
+assert.equal(maskBirth('2512'), '25/12');
+assert.equal(maskBirth('25122017'), '25/12/2017');
+assert.equal(maskBirth('2'), '2');
+assert.equal(maskBirth('25/12/20179'), '25/12/2017', 'coupé à 8 chiffres');
+console.log('saisie de date OK');

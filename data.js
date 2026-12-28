@@ -71,7 +71,7 @@ function demoApi() {
     return {
       families: [{ id: f1, name: 'Famille Drouet', code: 'NOEL24' }, { id: f2, name: 'Belle-famille', code: 'SAPIN1' }],
       memberships: [{ pseudo: 'Thibaut', family_id: f1 }],
-      profiles: [{ id: r, name: 'Richard', created_by: 'Valentin', owner: null, note: 'Fan de LEGO et de Batman, pas de vêtements svp !', birth_year: 2017 }, { id: m, name: 'Mamie Jo', created_by: 'Valentin', owner: null, birth_date: '1952-01-08', birth_year: 1952 },
+      profiles: [{ id: r, name: 'Richard', created_by: 'Valentin', owner: null, note: 'Fan de LEGO et de Batman, pas de vêtements svp !', birth_year: 2017 }, { id: m, name: 'Mamie Jo', created_by: 'Valentin', owner: null, birth_date: `1952-${new Date(Date.now() + 5 * 864e5).toISOString().slice(5, 10)}`, birth_year: 1952 },
         { id: l, name: 'Léa', created_by: 'Léa', owner: 'Léa' }],
       links: [{ profile_id: r, family_id: f1 }, { profile_id: m, family_id: f1 }, { profile_id: m, family_id: f2 }, { profile_id: l, family_id: f2 }],
       gifts: [...items.map(([name, price, e, bg], i) => ({ id: `g${i}`, profile_id: r, name, price, url: `https://www.amazon.fr/s?k=${encodeURIComponent(name)}`, image: emoji(e, bg), added_by: 'Valentin', created_at: `2026-11-0${i % 9 + 1}T10:00:00Z` })),

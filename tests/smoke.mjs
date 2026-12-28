@@ -199,13 +199,21 @@ await val.selectOption('[data-sort]', 'price-asc');
 assert.equal(await val.getAttribute('.gift', 'data-name'), 'Livre Astérix', 'le moins cher en premier');
 await val.click('[aria-label="Familles et réglages"]');
 await val.click('.members button:has-text("Richard")');
-await val.fill('#sheet input[name=age]', '9');
+const t = new Date(), birth = `${String(t.getDate()).padStart(2, '0')}${String(t.getMonth() + 1).padStart(2, '0')}${t.getFullYear() - 9}`;
+await val.fill('#sheet input[name=age]', '');
+await val.type('#sheet input[name=birth]', birth); // saisie au clavier : les barres se placent seules
+assert.match(await val.inputValue('#sheet input[name=birth]'), /^\d\d\/\d\d\/\d{4}$/);
 await val.fill('#sheet input[name=name]', 'Richou');
 await val.click('#sheet >> text=Enregistrer');
 await val.click('.members a:has-text("Richou"), .members button:has-text("Richou")');
 await val.click('#sheet >> text=Annuler');
 await val.click('[aria-label=Accueil]');
-await val.waitForSelector('.bdays .bday:has-text("Mamie Jo")'); // anniversaires à venir (date du jeu de démo)
+await val.waitForSelector('.bdays .bday.today:has-text("Richou")'); // date tapée : anniversaire aujourd'hui
+await val.waitForSelector('.bdays .bday:has-text("Mamie Jo")'); // dans 5 jours (jeu de démo)
+await val.click('[data-act=toggle-bdays]'); // replier
+assert.equal(await val.locator('.bdays .bday').count(), 0, 'anniversaires repliés');
+await val.click('[data-act=toggle-bdays]');
+await val.waitForSelector('.bdays .bday');
 await val.click('.person:has-text("Richou")');
 await val.waitForSelector('.phead small:has-text("9 ans")');
 await val.selectOption('[data-sort]', 'added');
